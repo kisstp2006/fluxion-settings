@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-//! A picture file, whatever it was saved as. A PNG or a JPEG is read here;
+//! A picture file, whatever it was saved as. A PNG, a JPEG, a TGA, a BMP, a
+//! QOI or a Radiance HDR is read here;
 //! the forms the system's own wallpapers come in - WebP, JPEG XL and SVG -
 //! by the libraries that know them, looked for when a picture needs one.
 //! Fedora's backgrounds are nearly all JPEG XL and WebP: a desktop that
@@ -20,7 +21,7 @@ const image = @import("fluxion_image");
 
 const log = std.log.scoped(.image_file);
 
-pub const Kind = enum { png, jpeg, webp, jxl, svg };
+pub const Kind = enum { png, jpeg, tga, bmp, qoi, hdr, webp, jxl, svg };
 
 /// The most pixels a picture may have: 8K by 8K. A file that says it is
 /// bigger is not a wallpaper.
@@ -35,7 +36,7 @@ pub fn read(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !raster.Image 
 
 pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) !raster.Image {
     return switch (kindOf(bytes) orelse return error.UnknownFormat) {
-        .png, .jpeg => {
+        .png, .jpeg, .tga, .bmp, .qoi, .hdr => {
             var decoded = try image.decode(gpa, bytes);
             defer decoded.deinit(gpa);
             return raster.Image.fromRgba(gpa, decoded.pixels, decoded.width, decoded.height);
@@ -48,9 +49,15 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) !raster.Image {
 
 /// What the first bytes say a file is.
 pub fn kindOf(bytes: []const u8) ?Kind {
-    if (image.kindOf(bytes)) |kind| return switch (kind) {
-        .png => .png,
-        .jpeg => .jpeg,
+    // A TGA has no signature, so it is taken for one only when the file is
+    // none of the others.
+    if (image.kindOf(bytes)) |kind| switch (kind) {
+        .png => return .png,
+        .jpeg => return .jpeg,
+        .bmp => return .bmp,
+        .qoi => return .qoi,
+        .hdr => return .hdr,
+        .tga => {},
     };
     if (bytes.len >= 12 and std.mem.eql(u8, bytes[0..4], "RIFF") and std.mem.eql(u8, bytes[8..12], "WEBP")) return .webp;
     // A bare codestream, or one in a container.
@@ -60,13 +67,14 @@ pub fn kindOf(bytes: []const u8) ?Kind {
     // doctype.
     const head = std.mem.trimStart(u8, bytes[0..@min(bytes.len, 4096)], " \t\r\n\xEF\xBB\xBF");
     if (std.mem.startsWith(u8, head, "<") and std.mem.indexOf(u8, head, "<svg") != null) return .svg;
+    if (image.kindOf(bytes) == .tga) return .tga;
     return null;
 }
 
 /// Whether a file's name is one of a picture this reads - for a list of
 /// them, before any is opened.
 pub fn named(name: []const u8) bool {
-    const extensions = [_][]const u8{ ".png", ".jpg", ".jpeg", ".webp", ".jxl", ".svg" };
+    const extensions = [_][]const u8{ ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".qoi", ".hdr", ".webp", ".jxl", ".svg" };
     for (extensions) |extension| {
         if (name.len >= extension.len and std.ascii.eqlIgnoreCase(name[name.len - extension.len ..], extension)) return true;
     }
