@@ -75,4 +75,36 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.addTest(.{ .name = "fluxion-settings-tests", .root_module = mod });
     b.step("test", "Run the test suite").dependOn(&b.addRunArtifact(tests).step);
+
+    // zig build bench [-- --out settings.json]: settings.ini read, written
+    // and changed, and the apps searched and sorted, timed and written as
+    // fluxion-bench-v1 when asked. `Store` and `apps` need nothing but std,
+    // so the bench builds without the window, the widgets or the bus.
+    // Always optimised.
+    const bench_optimize: std.lang.Optimize = if (optimize == .debug) .fast else optimize;
+    const bench_store = b.createModule(.{
+        .root_source_file = b.path("src/Store.zig"),
+        .target = target,
+        .optimize = bench_optimize,
+        .link_libc = true,
+    });
+    const bench_apps = b.createModule(.{
+        .root_source_file = b.path("src/apps.zig"),
+        .target = target,
+        .optimize = bench_optimize,
+        .link_libc = true,
+    });
+    const bench = b.addExecutable(.{ .name = "fluxion-settings-bench", .root_module = b.createModule(.{
+        .root_source_file = b.path("bench/bench.zig"),
+        .target = target,
+        .optimize = bench_optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "settings_store", .module = bench_store },
+            .{ .name = "settings_apps", .module = bench_apps },
+        },
+    }) });
+    const run_bench = b.addRunArtifact(bench);
+    run_bench.addPassthruArgs();
+    b.step("bench", "Time settings.ini and the apps search").dependOn(&run_bench.step);
 }
